@@ -36,7 +36,8 @@ import org.glowroot.wire.api.model.CollectorServiceOuterClass.InitMessage.Enviro
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
-// TODO environment records never expire for abandoned agent ids
+// Environment does not auto-expire. Operators can remove abandoned meta via Admin Storage
+// "Delete agent metadata" or CLI delete-agent-meta.
 public class EnvironmentDao implements EnvironmentRepository {
 
     private final Session session;
@@ -44,6 +45,7 @@ public class EnvironmentDao implements EnvironmentRepository {
 
     private final PreparedStatement insertPS;
     private final PreparedStatement readPS;
+    private final PreparedStatement deletePS;
 
     private final AsyncCache<String, Optional<Environment>> environmentCache;
 
@@ -64,6 +66,13 @@ public class EnvironmentDao implements EnvironmentRepository {
 
         environmentCache = clusterManager.createPerAgentAsyncCache("environmentCache",
                 targetMaxActiveAgentsInPast7Days, new EnvironmentCacheLoader());
+        deletePS = session.prepare("delete from environment where agent_id = ?");
+    }
+
+    public CompletionStage<?> delete(String agentId) {
+        BoundStatement boundStatement = deletePS.bind()
+                .setString(0, agentId);
+        return session.writeAsync(boundStatement, CassandraProfile.slow);
     }
 
     public CompletionStage<?> store(String agentId, Environment environment) {
